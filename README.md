@@ -48,7 +48,7 @@ blindspot cases
 blindspot replay
 ```
 
-`replay` regenerates each saved image and runs the recorded model again. It exits with status 1 if any prediction moved, so it also works as a regression check.
+`replay` regenerates each saved image and runs the recorded model again. It checks the recorded model identity, clean and perturbed top-1 predictions, and saved probabilities (within 0.01). It exits with status 1 if any check fails, so it also works as a regression check.
 
 | A saved case contains | |
 |---|---|
