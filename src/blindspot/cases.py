@@ -51,6 +51,8 @@ def pixel_hash(image: np.ndarray) -> str:
 def read_image(source: str | Path | bytes) -> np.ndarray:
     """Decode an image file to RGB uint8. Works with non-ASCII Windows paths."""
     data = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
+    if not data:
+        raise ValueError("could not decode empty image")
     decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if decoded is None:
         raise ValueError("could not decode image")
@@ -162,18 +164,33 @@ class CaseStore:
 
     def replay(self, case: Case, classifier: Classifier) -> Replay:
         """Regenerate a case's image and check the model still does the same thing."""
-        probs = classifier.probabilities([apply(self.image(case), case.settings)])[0]
-        top = classifier.rank(probs, k=1)[0]
-        delta = max(abs(float(probs[p["index"]]) - p["prob"]) for p in case.perturbed_top)
+        image = self.image(case)
+        clean_probs, perturbed_probs = classifier.probabilities([image, apply(image, case.settings)])
+        clean_top = classifier.rank(clean_probs, k=1)[0]
+        top = classifier.rank(perturbed_probs, k=1)[0]
+        delta = max(
+            abs(float(probs[p["index"]]) - p["prob"])
+            for probs, predictions in (
+                (clean_probs, case.clean_top),
+                (perturbed_probs, case.perturbed_top),
+            )
+            for p in predictions
+        )
         stored = case.perturbed_top[0]
+        model_matches = classifier.identity == case.model
         now = environment()
         return Replay(
             case_id=case.id,
-            reproduced=top.index == stored["index"] and delta <= PROB_TOLERANCE,
+            reproduced=(
+                model_matches
+                and clean_top.index == case.clean_top[0]["index"]
+                and top.index == stored["index"]
+                and delta <= PROB_TOLERANCE
+            ),
             stored_top1=stored["label"],
             replayed_top1=top.label,
             max_prob_delta=delta,
-            model_matches=classifier.identity == case.model,
+            model_matches=model_matches,
             environment_changes={
                 k: (case.environment.get(k, "?"), v)
                 for k, v in now.items()
