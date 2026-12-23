@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -116,3 +117,28 @@ def test_sweep_marks_failures_against_the_truth(image, classifier):
 def test_replay_command_returns_zero_with_no_cases(tmp_path, capsys):
     assert main(["replay", "--store", str(tmp_path)]) == 0
     assert "no saved cases" in capsys.readouterr().out
+
+
+def test_replay_requires_the_recorded_model_identity(tmp_path, image, classifier):
+    store = CaseStore(tmp_path)
+    case = store.save(image, SETTINGS, classifier)
+    result = store.replay(replace(case, model={"different": True}), classifier)
+    assert result.max_prob_delta < 1e-6
+    assert not result.model_matches
+    assert not result.reproduced
+
+
+def test_replay_checks_clean_predictions(tmp_path, image, classifier):
+    store = CaseStore(tmp_path)
+    case = store.save(image, SETTINGS, classifier)
+    changed = [dict(p) for p in case.clean_top]
+    changed[0]["prob"] += 0.1
+    result = store.replay(replace(case, clean_top=changed), classifier)
+    assert result.model_matches
+    assert result.max_prob_delta > 0.01
+    assert not result.reproduced
+
+
+def test_read_image_rejects_empty_bytes():
+    with pytest.raises(ValueError, match="empty image"):
+        read_image(b"")
