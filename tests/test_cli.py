@@ -68,3 +68,9 @@ def test_app_only_listens_on_this_computer(monkeypatch, tmp_path):
     assert main(["app", "--store", str(tmp_path)]) == 0
     command = calls[0]
     assert command[command.index("--server.address") + 1] == "localhost"
+
+
+def test_app_explains_missing_optional_dependency(monkeypatch, capsys):
+    monkeypatch.setattr("blindspot.cli.importlib.util.find_spec", lambda name: None)
+    assert main(["app"]) == 2
+    assert "pip install" in capsys.readouterr().err

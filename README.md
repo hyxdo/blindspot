@@ -17,11 +17,46 @@ git clone https://github.com/hyxdo/blindspot.git
 cd blindspot
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[app]"
 blindspot app
 ```
 
 Click **Use the sample photo**, then **Find breaking points**. The first run downloads the pretrained weights from torchvision.
+
+## Use Blindspot in a Python project
+
+For the library and CLI, install without the optional Streamlit app.
+
+```bash
+python -m pip install git+https://github.com/hyxdo/blindspot.git
+```
+
+Try the bundled photo first. The example prints the settings that change the predicted class. The first run downloads ResNet-18 weights.
+
+```python
+from blindspot import SAMPLE_IMAGE
+from blindspot.cases import read_image
+from blindspot.model import Classifier
+from blindspot.perturb import sweep_grid
+from blindspot.sweep import sweep
+
+classifier = Classifier.pretrained("resnet18")
+image = read_image(SAMPLE_IMAGE)
+result = sweep(image, classifier, grid=sweep_grid(["exposure", "blur"]))
+
+for row in result.failures:
+    print(row.perturbation.describe(), result.clean[0].label, "->", row.top[0].label)
+```
+
+To test your own PyTorch model, supply its class names in logit order and the same preprocessing you use for evaluation. Load the classifier once and reuse it across images.
+
+```python
+classifier = Classifier(
+    model, preprocess, labels=["cat", "dog"], identity={"arch": "pets-v1"}, batch_size=8
+)
+```
+
+Pass an RGB `uint8` NumPy image shaped `(height, width, 3)`. The transform receives a `uint8` tensor shaped `(3, height, width)` and should return a model-ready tensor. Pass `true_label` to `sweep` to check against a known class. For a regression test, assert that `result.clean[0].label` matches that class and `result.failures` is empty. Sweeps and breakpoint searches generate variants on demand. Lower `batch_size` if preprocessed inputs strain device memory.
 
 ## Finding what breaks a model
 
@@ -122,6 +157,7 @@ blindspot experiment --pool-images 800 --per-image 2 --eval-images 150 \
 ## Tests
 
 ```bash
+pip install -e ".[dev]"
 pytest
 ```
 

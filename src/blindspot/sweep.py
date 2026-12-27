@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from typing import Sequence
 
 import numpy as np
@@ -36,7 +37,8 @@ def sweep(
     true_label: str | None = None,
 ) -> SweepResult:
     grid = sweep_grid() if grid is None else list(grid)
-    clean, *perturbed = classifier.predict([image, *[apply(image, p) for p in grid]])
+    variants = (apply(image, p) for p in grid)
+    clean, *perturbed = classifier.predict(chain([image], variants))
     rows = [
         SweepRow(p, top, is_failure(clean, top, true_label)) for p, top in zip(grid, perturbed)
     ]

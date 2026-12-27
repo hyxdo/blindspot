@@ -5,8 +5,9 @@ from __future__ import annotations
 import difflib
 import hashlib
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 import numpy as np
 import torch
@@ -45,6 +46,8 @@ class Classifier:
         device: str | torch.device = "cpu",
         batch_size: int = 32,
     ) -> None:
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
         self.device = torch.device(device)
         self.model = model.eval().to(self.device)
         self.preprocess = preprocess
@@ -77,14 +80,15 @@ class Classifier:
         return cls(model, weights.transforms(), weights.meta["categories"], identity, device)
 
     @torch.inference_mode()
-    def probabilities(self, images: Sequence[np.ndarray]) -> np.ndarray:
-        """Return an N x num_classes array of softmax probabilities."""
+    def probabilities(self, images: Iterable[np.ndarray]) -> np.ndarray:
+        """Consume images once and return an N x num_classes array of probabilities."""
+        # Preprocess before batching so only resized tensors need to accumulate.
+        tensors = (self.preprocess(to_tensor(image)) for image in images)
         batches = []
-        for start in range(0, len(images), self.batch_size):
-            batch = torch.stack(
-                [self.preprocess(to_tensor(image)) for image in images[start : start + self.batch_size]]
-            )
-            batches.append(self.model(batch.to(self.device)).softmax(dim=1).cpu().numpy())
+        while batch := list(islice(tensors, self.batch_size)):
+            inputs = torch.stack(batch).to(self.device)
+            batches.append(self.model(inputs).softmax(dim=1).cpu().numpy())
+            del batch, inputs
         if not batches:
             return np.zeros((0, len(self.labels)), dtype=np.float32)
         return np.concatenate(batches)
@@ -99,8 +103,11 @@ class Classifier:
         raise ValueError(f"unknown class {label!r}.{hint}")
 
     def rank(self, probs: np.ndarray, k: int = 5) -> list[Prediction]:
+        if k == 1:
+            i = int(np.argmax(probs))
+            return [Prediction(i, self.labels[i], float(probs[i]))]
         top = np.argsort(-probs, kind="stable")[:k]
         return [Prediction(int(i), self.labels[int(i)], float(probs[i])) for i in top]
 
-    def predict(self, images: Sequence[np.ndarray], k: int = 5) -> list[list[Prediction]]:
+    def predict(self, images: Iterable[np.ndarray], k: int = 5) -> list[list[Prediction]]:
         return [self.rank(probs, k) for probs in self.probabilities(images)]

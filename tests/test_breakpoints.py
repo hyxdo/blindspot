@@ -81,3 +81,18 @@ def test_stops_early_when_the_clean_image_is_already_wrong():
     result = find_breakpoints(gray(), brightness_classifier(), true_label="dark")
     assert result.already_wrong
     assert result.points == []
+
+
+def test_search_stops_after_failure_and_reuses_rounded_settings(monkeypatch):
+    direction = Direction("exposure", -4.0)
+    monkeypatch.setattr("blindspot.breakpoints.all_directions", lambda: [direction])
+    seen = []
+
+    def record(image, setting):
+        seen.append(setting)
+        return apply(image, setting)
+
+    monkeypatch.setattr("blindspot.breakpoints.apply", record)
+    result = find_breakpoints(gray(), brightness_classifier(), steps=40, refinements=8)
+    assert result.broken[0].perturbation.exposure == -0.8
+    assert [p.exposure for p in seen] == [-i / 10 for i in range(1, 9)]

@@ -14,11 +14,15 @@ dependencies = [
     "opencv-python-headless>=4.9",
     "torch>=2.2",
     "torchvision>=0.17",
-    "streamlit>=1.37",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+app = ["streamlit>=1.37"]
+dev = ["pytest>=8", "streamlit>=1.37"]
+
+[project.urls]
+Repository = "https://github.com/hyxdo/blindspot"
+Issues = "https://github.com/hyxdo/blindspot/issues"
 
 [project.scripts]
 blindspot = "blindspot.cli:main"

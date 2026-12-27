@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import subprocess
@@ -158,6 +159,10 @@ def _dataset(args: argparse.Namespace) -> int:
 
 
 def _app(args: argparse.Namespace) -> int:
+    if importlib.util.find_spec("streamlit") is None:
+        print('The browser app requires Streamlit. Install it with pip install "streamlit>=1.37".',
+              file=sys.stderr)
+        return 2
     env = {**os.environ, "BLINDSPOT_CASES": str(args.store)}
     script = Path(__file__).with_name("app.py")
     # Local only: the app can open image and checkpoint paths on this computer.
