@@ -78,6 +78,7 @@ def test_dataset_app(tmp_path, monkeypatch):
     from pathlib import Path
     import blindspot
     from blindspot.model import Classifier
+    import streamlit as st
     from streamlit.testing.v1 import AppTest
 
     classifier = BrightnessClassifier()
@@ -87,6 +88,7 @@ def test_dataset_app(tmp_path, monkeypatch):
     assert cv2.imwrite(str(tmp_path / "a.png"), np.full((8, 8, 3), 80, dtype=np.uint8))
     manifest = tmp_path / "data.csv"
     manifest.write_text("image,label\na.png,dark\n")
+    st.cache_resource.clear()
     app = AppTest.from_file(str(Path(blindspot.__file__).with_name("app.py")))
     app.run()
     assert not app.exception
@@ -95,5 +97,6 @@ def test_dataset_app(tmp_path, monkeypatch):
     app.text_input(key="dataset_path").set_value(str(manifest)).run()
     app.button[0].click().run(timeout=30)
     assert not app.exception
-    assert not app.error
+    assert not app.error, [error.value for error in app.error]
     assert app.metric[0].value == "100.0%"
+    st.cache_resource.clear()
