@@ -50,3 +50,50 @@ def test_invalid_manifest(tmp_path, content):
     manifest.write_text(content)
     with pytest.raises(ValueError):
         read_manifest(manifest)
+
+
+
+def test_progress_and_csv(tmp_path, monkeypatch):
+    import csv
+    import io
+    from blindspot.dataset import Example, predictions_csv
+
+    monkeypatch.setattr("blindspot.dataset.read_image",
+                        lambda p: np.full((8, 8, 3), 80, dtype=np.uint8))
+    progress = []
+    report = evaluate_dataset(
+        [Example("=unsafe.png", tmp_path / "a.png", "dark")], BrightnessClassifier(),
+        [Perturbation(exposure=1), Perturbation(exposure=-1)],
+        progress=lambda done, total: progress.append((done, total)),
+    )
+    assert progress == [(1, 1)]
+    rows = list(csv.DictReader(io.StringIO(predictions_csv(report, failures_only=True))))
+    assert len(rows) == 1
+    assert rows[0]["image"] == "'=unsafe.png"
+    assert rows[0]["correct"] == "False"
+
+
+def test_dataset_app(tmp_path, monkeypatch):
+    import cv2
+    from pathlib import Path
+    import blindspot
+    from blindspot.model import Classifier
+    from streamlit.testing.v1 import AppTest
+
+    classifier = BrightnessClassifier()
+    classifier.labels = ["dark", "bright"]
+    monkeypatch.setattr(Classifier, "pretrained", classmethod(lambda cls, *args: classifier))
+    monkeypatch.setenv("BLINDSPOT_CASES", str(tmp_path / "cases"))
+    assert cv2.imwrite(str(tmp_path / "a.png"), np.full((8, 8, 3), 80, dtype=np.uint8))
+    manifest = tmp_path / "data.csv"
+    manifest.write_text("image,label\na.png,dark\n")
+    app = AppTest.from_file(str(Path(blindspot.__file__).with_name("app.py")))
+    app.run()
+    assert not app.exception
+    app.radio[0].set_value("Dataset evaluation").run()
+    assert not app.exception
+    app.text_input(key="dataset_path").set_value(str(manifest))
+    app.button[0].click().run(timeout=30)
+    assert not app.exception
+    assert not app.error
+    assert app.metric[0].value == "100.0%"

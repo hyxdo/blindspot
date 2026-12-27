@@ -51,7 +51,9 @@ photos/cat.jpg,Egyptian cat
 photos/ball.jpg,golf ball
 ```
 
-Paths are relative to the CSV. Then run:
+Paths are relative to the CSV. In the browser app, choose **Dataset evaluation**, enter the local CSV path and click **Evaluate dataset**. It shows accuracy and new failures by family, a filterable prediction table, and CSV/JSON downloads. The interface supports up to 1,000 images; larger collections can use the command line.
+
+Or run:
 
 ```bash
 blindspot dataset labels.csv --out results/dataset.json
@@ -130,7 +132,7 @@ The tests use small stand-in models, so they run quickly and need no downloads.
 - Train on a mix of mistakes and correctly classified examples
 - Hold out each perturbation family in turn
 - Search combinations of settings instead of one at a time
-- Add dataset evaluation to the browser interface
+- Compare multiple models on the same dataset
 
 ## Credits and license
 
