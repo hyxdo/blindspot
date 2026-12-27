@@ -92,7 +92,7 @@ def test_dataset_app(tmp_path, monkeypatch):
     assert not app.exception
     app.radio[0].set_value("Dataset evaluation").run()
     assert not app.exception
-    app.text_input(key="dataset_path").set_value(str(manifest))
+    app.text_input(key="dataset_path").set_value(str(manifest)).run()
     app.button[0].click().run(timeout=30)
     assert not app.exception
     assert not app.error
