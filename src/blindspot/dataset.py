@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .cases import environment, read_image
 from .model import Classifier
@@ -62,6 +63,7 @@ def _score(rows: list[dict]) -> dict:
 def evaluate_dataset(
     examples: Sequence[Example], classifier: Classifier,
     grid: Sequence[Perturbation] | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> dict:
     grid = list(sweep_grid() if grid is None else grid)
     if not examples or not grid:
@@ -69,7 +71,7 @@ def evaluate_dataset(
     labels = [classifier.resolve_label(example.label) for example in examples]
     clean_rows = []
     rows = []
-    for example, label in zip(examples, labels):
+    for number, (example, label) in enumerate(zip(examples, labels), 1):
         image = read_image(example.path)
         clean = classifier.predict([image], k=1)[0][0]
         clean_correct = clean.label == label
@@ -89,6 +91,8 @@ def evaluate_dataset(
                     "prediction": predicted.label, "probability": predicted.prob,
                     "correct": predicted.label == label, "perturbation": p.to_dict(),
                 })
+        if progress is not None:
+            progress(number, len(examples))
     families = sorted({row["family"] for row in rows})
     settings = list(dict.fromkeys(row["setting"] for row in rows))
     return {
@@ -114,3 +118,22 @@ def summarize(report: dict) -> str:
         lines.append(f'{family:<16} {score["accuracy"]:>8.1%}    {display:>12}')
     lines.append("* Among tests of images classified correctly before perturbation.")
     return "\n".join(lines)
+
+
+
+def predictions_csv(report: dict, *, failures_only: bool = False) -> str:
+    """Export one row per perturbed prediction, with spreadsheet-safe text cells."""
+    output = io.StringIO(newline="")
+    fields = ["image", "label", "clean_prediction", "clean_correct", "setting", "family",
+              "prediction", "probability", "correct"]
+    writer = csv.DictWriter(output, fieldnames=fields)
+    writer.writeheader()
+    for row in report["predictions"]:
+        if failures_only and row["correct"]:
+            continue
+        record = {field: row[field] for field in fields}
+        for field, value in record.items():
+            if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+                record[field] = "'" + value
+        writer.writerow(record)
+    return output.getvalue()

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -12,6 +14,7 @@ from blindspot import SAMPLE_IMAGE
 from blindspot.breakpoints import find_breakpoints
 from blindspot.cases import DEFAULT_ROOT, CaseStore, is_failure, pixel_hash, read_image
 from blindspot.model import Classifier, Prediction
+from blindspot.dataset import evaluate_dataset, predictions_csv, read_manifest
 from blindspot.perturb import AXES, Perturbation, apply
 from blindspot.sweep import sweep
 
@@ -204,6 +207,62 @@ def show_cases(store: CaseStore, classifier: Classifier) -> None:
             st.info("This case was saved with a different model.")
 
 
+def show_dataset(classifier: Classifier) -> None:
+    st.header("Dataset evaluation")
+    st.write("Evaluate clean accuracy and how it changes under 34 image perturbations.")
+    st.caption("Use a CSV on this computer with image and label columns. Labels must be ImageNet class names; relative image paths start from the CSV folder.")
+    with st.expander("Example CSV"):
+        st.code("image,label\nphotos/cat.jpg,Egyptian cat\nphotos/ball.jpg,golf ball", language="csv")
+    filename = st.text_input("Path to labeled CSV", key="dataset_path").strip().strip('"')
+    token = (filename, str(classifier.identity))
+    if st.button("Evaluate dataset", type="primary", disabled=not filename):
+        st.session_state.pop("dataset_report", None)
+        progress = st.progress(0.0, text="Reading dataset")
+        try:
+            examples = read_manifest(Path(filename))
+            if len(examples) > 1000:
+                raise ValueError("Use the command line for datasets larger than 1,000 images.")
+            report = evaluate_dataset(
+                examples, classifier,
+                progress=lambda done, total: progress.progress(
+                    done / total, text=f"Evaluated {done} of {total} images"),
+            )
+            st.session_state["dataset_report"] = (token, report)
+        except (OSError, ValueError, RuntimeError, cv2.error) as error:
+            st.error(f"Evaluation could not finish: {error}")
+        finally:
+            progress.empty()
+    stored = st.session_state.get("dataset_report")
+    if not stored or stored[0] != token:
+        return
+    report = stored[1]
+    clean, perturbed, total = st.columns(3)
+    clean.metric("Clean accuracy", f'{report["clean_accuracy"]:.1%}')
+    perturbed.metric("Perturbed accuracy", f'{report["overall"]["accuracy"]:.1%}')
+    total.metric("Tests", report["overall"]["tests"])
+    st.subheader("Performance by perturbation family")
+    st.dataframe([
+        {"Family": family, "Accuracy": f'{score["accuracy"]:.1%}',
+         "New failure rate": (f'{score["failure_rate_on_clean_correct"]:.1%}'
+                              if score["failure_rate_on_clean_correct"] is not None else "n/a"),
+         "Tests": score["tests"]}
+        for family, score in report["families"].items()
+    ], hide_index=True)
+    st.caption("New failure rate counts only tests on images the model classified correctly before perturbation.")
+    st.subheader("Individual predictions")
+    only_failed = st.checkbox("Show incorrect predictions only", value=True)
+    rows = [p for p in report["predictions"] if not only_failed or not p["correct"]]
+    st.dataframe([
+        {key: row[key] for key in ("image", "label", "clean_prediction", "setting", "prediction", "correct")}
+        for row in rows
+    ], hide_index=True)
+    left, right = st.columns(2)
+    left.download_button("Download predictions CSV", predictions_csv(report, failures_only=only_failed),
+                         "blindspot-predictions.csv", "text/csv")
+    right.download_button("Download full JSON", json.dumps(report, indent=2, allow_nan=False),
+                          "blindspot-dataset.json", "application/json")
+
+
 def main() -> None:
     st.set_page_config(page_title="Blindspot", layout="wide")
     st.title("Blindspot")
@@ -214,6 +273,7 @@ def main() -> None:
         st.session_state.setdefault(key, value)
 
     with st.sidebar:
+        mode = st.radio("Mode", ["Single image", "Dataset evaluation"])
         arch = st.selectbox("Model", ARCHES)
         checkpoint = st.text_input("Fine-tuned checkpoint (optional)").strip().strip('"') or None
         try:
@@ -221,13 +281,21 @@ def main() -> None:
         except (OSError, RuntimeError) as error:
             st.error(f"Could not load that model: {error}")
             st.stop()
-        expected = st.selectbox("True class", [NO_LABEL, *sorted(set(classifier.labels))], key="expected")
-        for group, sliders in SLIDERS.items():
-            st.subheader(group)
-            for key, label, number_format in sliders:
-                axis = AXES[key]
-                st.slider(label, axis.low, axis.high, step=axis.step, format=number_format, key=key)
-        st.button("Reset", on_click=load_settings, args=(Perturbation(),))
+        if mode == "Dataset evaluation":
+            # No single-image controls are needed for a dataset.
+            expected = NO_LABEL
+        else:
+            expected = st.selectbox("True class", [NO_LABEL, *sorted(set(classifier.labels))], key="expected")
+            for group, sliders in SLIDERS.items():
+                st.subheader(group)
+                for key, label, number_format in sliders:
+                    axis = AXES[key]
+                    st.slider(label, axis.low, axis.high, step=axis.step, format=number_format, key=key)
+            st.button("Reset", on_click=load_settings, args=(Perturbation(),))
+
+    if mode == "Dataset evaluation":
+        show_dataset(classifier)
+        return
 
     true_label = None if expected == NO_LABEL else expected
     image = choose_image()
@@ -266,3 +334,4 @@ def main() -> None:
 
 
 main()
+
