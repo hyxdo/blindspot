@@ -41,6 +41,24 @@ Give the true class with `--label` if you know it. Without one, Blindspot counts
 blindspot sweep photo.jpg --label "golf ball" --save
 ```
 
+## Test a labeled dataset
+
+Create a CSV file with an `image` column and an ImageNet `label` column:
+
+```csv
+image,label
+photos/cat.jpg,Egyptian cat
+photos/ball.jpg,golf ball
+```
+
+Paths are relative to the CSV. Then run:
+
+```bash
+blindspot dataset labels.csv --out results/dataset.json
+```
+
+The report includes clean and perturbed accuracy, performance by family and setting, and the new failure rate among initially correct images. Initially misclassified images remain in the overall accuracy denominator. Each prediction is recorded with its image, true label and perturbation values; no training is performed. A checkpoint can be evaluated with `--checkpoint`. The model must use the ImageNet label vocabulary.
+
 ## Reproducing failures
 
 ```bash
@@ -112,7 +130,7 @@ The tests use small stand-in models, so they run quickly and need no downloads.
 - Train on a mix of mistakes and correctly classified examples
 - Hold out each perturbation family in turn
 - Search combinations of settings instead of one at a time
-- Load custom labeled datasets
+- Add dataset evaluation to the browser interface
 
 ## Credits and license
 

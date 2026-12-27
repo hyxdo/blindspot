@@ -135,6 +135,28 @@ def _experiment(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dataset(args: argparse.Namespace) -> int:
+    from .dataset import evaluate_dataset, read_manifest, summarize
+    from .model import Classifier
+
+    output = Path(args.out)
+    try:
+        if output.exists() and not args.force:
+            raise ValueError(f"{output} exists; use --force to replace it.")
+        examples = read_manifest(Path(args.manifest))
+        classifier = Classifier.pretrained(args.arch, args.checkpoint)
+        report = evaluate_dataset(examples, classifier)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w" if args.force else "x", encoding="utf-8") as stream:
+            json.dump(report, stream, indent=2, allow_nan=False)
+        print(summarize(report))
+        print(f"Full predictions saved to {output}")
+        return 0
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
 def _app(args: argparse.Namespace) -> int:
     env = {**os.environ, "BLINDSPOT_CASES": str(args.store)}
     script = Path(__file__).with_name("app.py")
@@ -195,6 +217,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     experiment.add_argument("--save-checkpoints", action="store_true")
 
+    dataset = add("dataset", _dataset, "evaluate robustness on a labeled CSV image collection")
+    dataset.add_argument("manifest", help="CSV with image and label columns")
+    dataset.add_argument("--arch", default="resnet18")
+    dataset.add_argument("--checkpoint", help="fine-tuned weights to load")
+    dataset.add_argument("--out", default="results/dataset.json")
+    dataset.add_argument("--force", action="store_true")
+
     app = add("app", _app, "open the interactive tool")
     app.add_argument("--store", default=DEFAULT_ROOT)
     return parser
@@ -203,3 +232,4 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     return args.handler(args)
+
