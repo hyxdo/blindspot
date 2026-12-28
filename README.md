@@ -48,6 +48,21 @@ for row in result.failures:
     print(row.perturbation.describe(), result.clean[0].label, "->", row.top[0].label)
 ```
 
+To save these failures, pass the predictions from the sweep. Saving encodes the photo once. Replaying runs the model again to check that the results still match.
+
+```python
+from blindspot.cases import CaseStore
+
+store = CaseStore("regression_cases")
+cases = store.save_predictions(
+    image, classifier, result.clean,
+    ((row.perturbation, row.top) for row in result.failures),
+)
+assert all(store.replay(case, classifier).reproduced for case in cases)
+```
+
+Use the same image, classifier and optional `true_label` as the original sweep. For a custom model, use `store.replay(case, classifier)` in your own test suite. The CLI loads torchvision architectures.
+
 To test your own PyTorch model, supply its class names in logit order and the same preprocessing you use for evaluation. Load the classifier once and reuse it across images.
 
 ```python
