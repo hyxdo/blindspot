@@ -166,8 +166,10 @@ def show_sweep(
         hide_index=True,
     )
     if result.failures and st.button("Save all failures"):
-        for row in result.failures:
-            store.save(image, row.perturbation, classifier, true_label=true_label, note="sweep")
+        store.save_predictions(
+            image, classifier, result.clean, ((row.perturbation, row.top) for row in result.failures),
+            true_label=true_label, note="sweep",
+        )
         st.toast(f"Saved {len(result.failures)} cases")
 
 
@@ -321,7 +323,9 @@ def main() -> None:
     show_predictions(after, f"Perturbed ({settings.describe()})", perturbed, perturbed_top)
 
     if st.button("Save this case", disabled=settings.is_identity):
-        case = store.save(image, settings, classifier, true_label=true_label)
+        [case] = store.save_predictions(
+            image, classifier, clean_top, [(settings, perturbed_top)], true_label=true_label
+        )
         st.toast(f"Saved case {case.id}")
 
     breaks_tab, sweep_tab, cases_tab = st.tabs(["Breaking points", "Sweep", "Saved cases"])

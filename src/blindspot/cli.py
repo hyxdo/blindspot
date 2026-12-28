@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import subprocess
@@ -50,10 +51,12 @@ def _breakpoints(args: argparse.Namespace) -> int:
     held = [f"{p.direction.axis} to {p.direction.limit:g}" for p in result.points if not p.broke]
     if held:
         print("held all the way: " + ", ".join(held))
-    if args.save:
-        store = CaseStore(args.store)
-        for point in result.broken:
-            case = store.save(image, point.perturbation, classifier, true_label=label, note="breakpoint")
+    if args.save and result.broken:
+        cases = CaseStore(args.store).save_predictions(
+            image, classifier, result.clean, ((p.perturbation, p.top) for p in result.broken),
+            true_label=label, note="breakpoint",
+        )
+        for case in cases:
             print(f"saved {case.id}")
     return 0
 
@@ -69,10 +72,12 @@ def _sweep(args: argparse.Namespace) -> int:
         marker = "FAIL" if row.failed else "ok  "
         print(f"{marker}  {row.perturbation.describe():<20} {row.top[0].label} ({row.top[0].prob:.1%})")
     print(f"{len(result.failures)} of {len(result.rows)} settings failed")
-    if args.save:
-        store = CaseStore(args.store)
-        for row in result.failures:
-            case = store.save(image, row.perturbation, classifier, true_label=label)
+    if args.save and result.failures:
+        cases = CaseStore(args.store).save_predictions(
+            image, classifier, result.clean, ((row.perturbation, row.top) for row in result.failures),
+            true_label=label,
+        )
+        for case in cases:
             print(f"saved {case.id}")
     return 0
 
@@ -158,6 +163,10 @@ def _dataset(args: argparse.Namespace) -> int:
 
 
 def _app(args: argparse.Namespace) -> int:
+    if importlib.util.find_spec("streamlit") is None:
+        print('The browser app requires Streamlit. Install it with pip install "streamlit>=1.37".',
+              file=sys.stderr)
+        return 2
     env = {**os.environ, "BLINDSPOT_CASES": str(args.store)}
     script = Path(__file__).with_name("app.py")
     # Local only: the app can open image and checkpoint paths on this computer.

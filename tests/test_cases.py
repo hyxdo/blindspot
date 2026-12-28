@@ -142,3 +142,41 @@ def test_replay_checks_clean_predictions(tmp_path, image, classifier):
 def test_read_image_rejects_empty_bytes():
     with pytest.raises(ValueError, match="empty image"):
         read_image(b"")
+
+
+def test_save_predictions_reuses_results_and_writes_one_image(tmp_path, image, classifier, monkeypatch):
+    store = CaseStore(tmp_path)
+    settings = [SETTINGS, Perturbation(exposure=1)]
+    result = sweep(image, classifier, settings)
+    writes = []
+    write = store._write_image
+
+    def record(path, pixels):
+        writes.append(path)
+        write(path, pixels)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("saving existing predictions must not call the classifier")
+
+    monkeypatch.setattr(store, "_write_image", record)
+    monkeypatch.setattr(classifier, "predict", unexpected)
+    cases = store.save_predictions(
+        image, classifier, result.clean,
+        ((row.perturbation, row.top) for row in result.rows),
+        true_label="cat", note="sweep",
+    )
+    assert [case.settings for case in cases] == settings
+    for case, row in zip(cases, result.rows, strict=True):
+        assert case.clean_top == [p.to_dict() for p in result.clean]
+        assert case.perturbed_top == [p.to_dict() for p in row.top]
+        assert case.note == "sweep"
+        assert store.save(image, row.perturbation, classifier, true_label="cat") == case
+        assert store.replay(case, classifier).reproduced
+    assert len(writes) == 1
+
+
+def test_save_predictions_rejects_missing_scores(tmp_path, image, classifier):
+    store = CaseStore(tmp_path)
+    with pytest.raises(ValueError, match="predictions"):
+        store.save_predictions(image, classifier, pred(0, "cat"), [(SETTINGS, [])])
+    assert not store.all()

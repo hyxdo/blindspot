@@ -79,18 +79,15 @@ def evaluate_dataset(
             "image": example.name, "label": label, "prediction": clean.label,
             "probability": clean.prob, "correct": clean_correct,
         })
-        # Bounded batches avoid holding the entire sweep of full-resolution photos.
-        for start in range(0, len(grid), 8):
-            batch = grid[start:start + 8]
-            predictions = classifier.predict([apply(image, p) for p in batch], k=1)
-            for p, top in zip(batch, predictions):
-                predicted = top[0]
-                rows.append({
-                    "image": example.name, "label": label, "clean_prediction": clean.label,
-                    "clean_correct": clean_correct, "setting": p.describe(), "family": p.family,
-                    "prediction": predicted.label, "probability": predicted.prob,
-                    "correct": predicted.label == label, "perturbation": p.to_dict(),
-                })
+        predictions = classifier.predict((apply(image, p) for p in grid), k=1)
+        for p, top in zip(grid, predictions, strict=True):
+            predicted = top[0]
+            rows.append({
+                "image": example.name, "label": label, "clean_prediction": clean.label,
+                "clean_correct": clean_correct, "setting": p.describe(), "family": p.family,
+                "prediction": predicted.label, "probability": predicted.prob,
+                "correct": predicted.label == label, "perturbation": p.to_dict(),
+            })
         if progress is not None:
             progress(number, len(examples))
     families = sorted({row["family"] for row in rows})

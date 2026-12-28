@@ -16,7 +16,7 @@ import platform
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 import cv2
 import numpy as np
@@ -113,36 +113,71 @@ class CaseStore:
         note: str = "",
     ) -> Case:
         """Run the model and record the result. Saving the same case twice is a no-op."""
-        self.case_dir.mkdir(parents=True, exist_ok=True)
-        self.image_dir.mkdir(parents=True, exist_ok=True)
+        return self._save_many(image, classifier, None, [(perturbation, None)], true_label, note)[0]
 
+    def save_predictions(
+        self,
+        image: np.ndarray,
+        classifier: Classifier,
+        clean: Sequence[Prediction],
+        predictions: Iterable[tuple[Perturbation, Sequence[Prediction]]],
+        *,
+        true_label: str | None = None,
+        note: str = "",
+    ) -> list[Case]:
+        """Save already evaluated settings for one image without running inference again.
+
+        Supply the original RGB image and the classifier that produced these predictions.
+        """
+        return self._save_many(image, classifier, clean, predictions, true_label, note)
+
+    def _save_many(
+        self,
+        image: np.ndarray,
+        classifier: Classifier,
+        clean: Sequence[Prediction] | None,
+        predictions: Iterable[tuple[Perturbation, Sequence[Prediction] | None]],
+        true_label: str | None,
+        note: str,
+    ) -> list[Case]:
         image_hash = pixel_hash(image)
-        settings = perturbation.to_dict()
-        key = json.dumps([image_hash, settings, classifier.identity, true_label], sort_keys=True)
-        case_id = hashlib.sha256(key.encode()).hexdigest()[:12]
-        if (self.case_dir / f"{case_id}.json").exists():
-            return self.load(case_id)
-
         image_file = f"{image_hash}.png"
-        self._write_image(self.image_dir / image_file, image)
-        clean, perturbed = classifier.predict([image, apply(image, perturbation)])
-        case = Case(
-            id=case_id,
-            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            image_sha256=image_hash,
-            image_file=image_file,
-            true_label=true_label,
-            perturbation=settings,
-            model=classifier.identity,
-            clean_top=[p.to_dict() for p in clean],
-            perturbed_top=[p.to_dict() for p in perturbed],
-            environment=environment(),
-            note=note,
-        )
-        (self.case_dir / f"{case_id}.json").write_text(
-            json.dumps(asdict(case), indent=2), encoding="utf-8"
-        )
-        return case
+        wrote_image = False
+        saved = []
+        for perturbation, perturbed in predictions:
+            settings = perturbation.to_dict()
+            key = json.dumps([image_hash, settings, classifier.identity, true_label], sort_keys=True)
+            case_id = hashlib.sha256(key.encode()).hexdigest()[:12]
+            path = self.case_dir / f"{case_id}.json"
+            if path.exists():
+                saved.append(self.load(case_id))
+                continue
+
+            if clean is None and perturbed is None:
+                clean, perturbed = classifier.predict([image, apply(image, perturbation)])
+            if not clean or not perturbed:
+                raise ValueError("A case needs both clean and perturbed predictions.")
+            if not wrote_image:
+                self.case_dir.mkdir(parents=True, exist_ok=True)
+                self.image_dir.mkdir(parents=True, exist_ok=True)
+                self._write_image(self.image_dir / image_file, image)
+                wrote_image = True
+            case = Case(
+                id=case_id,
+                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                image_sha256=image_hash,
+                image_file=image_file,
+                true_label=true_label,
+                perturbation=settings,
+                model=classifier.identity,
+                clean_top=[p.to_dict() for p in clean],
+                perturbed_top=[p.to_dict() for p in perturbed],
+                environment=environment(),
+                note=note,
+            )
+            path.write_text(json.dumps(asdict(case), indent=2), encoding="utf-8")
+            saved.append(case)
+        return saved
 
     def load(self, case_id: str) -> Case:
         path = self.case_dir / f"{case_id}.json"

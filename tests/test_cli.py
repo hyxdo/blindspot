@@ -68,3 +68,22 @@ def test_app_only_listens_on_this_computer(monkeypatch, tmp_path):
     assert main(["app", "--store", str(tmp_path)]) == 0
     command = calls[0]
     assert command[command.index("--server.address") + 1] == "localhost"
+
+
+def test_app_explains_missing_optional_dependency(monkeypatch, capsys):
+    monkeypatch.setattr("blindspot.cli.importlib.util.find_spec", lambda name: None)
+    assert main(["app"]) == 2
+    assert "pip install" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["sweep", "breakpoints"])
+def test_save_flag_does_not_add_inference_batches(command, photo, tmp_path, classifier, monkeypatch):
+    monkeypatch.setattr(Classifier, "pretrained", classmethod(lambda *a, **kw: classifier))
+    batches = []
+    classifier.model.register_forward_hook(lambda _, inputs, output: batches.append(len(inputs[0])))
+    assert main([command, photo]) == 0
+    original = batches.copy()
+    batches.clear()
+    assert main([command, photo, "--save", "--store", str(tmp_path)]) == 0
+    assert batches == original
+    assert CaseStore(tmp_path).all()

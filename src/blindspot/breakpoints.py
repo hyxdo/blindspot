@@ -79,23 +79,29 @@ def find_breakpoints(
     if is_failure(clean, clean, true_label):
         return BreakpointResult(clean, [], already_wrong=True)
 
+    # Rounding to the slider step can revisit a setting during bisection.
+    cache = {Perturbation(): clean}
+
     def run(settings: Sequence[Perturbation]) -> list[tuple[list[Prediction], bool]]:
-        tops = classifier.predict([apply(image, p) for p in settings])
-        return [(top, is_failure(clean, top, true_label)) for top in tops]
+        missing = list(dict.fromkeys(p for p in settings if p not in cache))
+        if missing:
+            tops = classifier.predict(apply(image, p) for p in missing)
+            cache.update(zip(missing, tops, strict=True))
+        return [(cache[p], is_failure(clean, cache[p], true_label)) for p in settings]
 
     directions = all_directions()
-    severities = [(index + 1) / steps for index in range(steps)]
-    outcomes = run([d.at(s) for d in directions for s in severities])
-
-    # For each direction that failed: [last passing severity, first failing severity, top].
-    spans: list[list | None] = []
-    for index in range(len(directions)):
-        row = outcomes[index * steps : (index + 1) * steps]
-        first = next((j for j, (_, failed) in enumerate(row) if failed), None)
-        if first is None:
-            spans.append(None)
-        else:
-            spans.append([severities[first - 1] if first else 0.0, severities[first], row[first][0]])
+    # Advance together, dropping each direction as soon as it fails.
+    spans: list[list | None] = [None] * len(directions)
+    active = list(range(len(directions)))
+    for step in range(1, steps + 1):
+        severity = step / steps
+        results = run([directions[i].at(severity) for i in active])
+        for i, (top, failed) in zip(active, results):
+            if failed:
+                spans[i] = [(step - 1) / steps, severity, top]
+        active = [i for i in active if spans[i] is None]
+        if not active:
+            break
 
     for _ in range(refinements):
         active = [index for index, span in enumerate(spans) if span is not None]
